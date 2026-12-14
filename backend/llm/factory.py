@@ -2,6 +2,7 @@ from backend.config import Settings
 from backend.llm.base import BaseLLMProvider
 from backend.llm.mock_provider import MockLLMProvider
 from backend.llm.openai_compatible import OpenAICompatibleProvider
+from backend.llm.retry import RetryTransport
 
 
 def create_provider(settings: Settings) -> BaseLLMProvider:
@@ -19,6 +20,7 @@ def create_provider(settings: Settings) -> BaseLLMProvider:
             base_url=settings.base_url,
             model=settings.model,
             timeout=settings.timeout,
+            transport=RetryTransport(),
         )
 
     raise ValueError(f"Unknown LLM_PROVIDER: {settings.provider}")

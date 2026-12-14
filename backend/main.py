@@ -11,11 +11,8 @@ from backend.agents.state import TaskState
 from backend.config import Settings, load_settings
 from backend.llm.base import BaseLLMProvider
 from backend.llm.factory import create_provider
-from backend.llm.schemas import (
-    GenerationRequest,
-    GenerationResponse,
-    Message,
-)
+from backend.llm.schemas import GenerationRequest, GenerationResponse, Message
+from backend.search import TavilySearch
 
 logger = logging.getLogger(__name__)
 
@@ -37,11 +34,8 @@ class TaskRequest(BaseModel):
 
 
 def provider_failure() -> HTTPException:
-    logger.exception("LLM provider request failed")
-    return HTTPException(
-        status_code=502,
-        detail="The LLM provider request failed.",
-    )
+    logger.exception("External request failed")
+    return HTTPException(status_code=502, detail="An external request failed.")
 
 
 def create_app(
@@ -50,7 +44,12 @@ def create_app(
 ) -> FastAPI:
     settings = settings or load_settings()
     provider = provider or create_provider(settings)
-    pipeline = build_pipeline(provider, settings.model)
+
+    searcher = None
+    if settings.search_provider == "tavily":
+        searcher = TavilySearch(settings.tavily_api_key)
+
+    pipeline = build_pipeline(provider, settings.model, searcher)
 
     app = FastAPI(title="OMAI")
 
@@ -68,10 +67,7 @@ def create_app(
 
     @app.post("/chat", response_model=GenerationResponse)
     async def chat(body: ChatRequest):
-        request = GenerationRequest(
-            **body.model_dump(),
-            model=settings.model,
-        )
+        request = GenerationRequest(**body.model_dump(), model=settings.model)
 
         try:
             return await provider.generate(request)

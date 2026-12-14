@@ -14,6 +14,8 @@ class Settings:
     base_url: str = ""
     model: str = "mock-model"
     timeout: float = 60.0
+    search_provider: str = "none"
+    tavily_api_key: str = ""
 
 
 def load_settings() -> Settings:
@@ -25,4 +27,6 @@ def load_settings() -> Settings:
         base_url=os.getenv("LLM_BASE_URL") or "",
         model=os.getenv("LLM_MODEL") or "mock-model",
         timeout=float(os.getenv("LLM_TIMEOUT") or 60),
+        search_provider=os.getenv("SEARCH_PROVIDER") or "none",
+        tavily_api_key=os.getenv("TAVILY_API_KEY") or "",
     )
