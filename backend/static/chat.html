@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OMAI Chat</title>
+  <style>
+    body { font-family: sans-serif; max-width: 640px; margin: auto; padding: 16px; }
+    #log div { white-space: pre-wrap; padding: 10px; margin: 8px 0; border-radius: 8px; }
+    .user { background: #dbeafe; }
+    .assistant { background: #f1f5f9; }
+    form { display: flex; gap: 8px; }
+    input { flex: 1; padding: 10px; }
+    button { padding: 10px 16px; }
+  </style>
+</head>
+<body>
+  <h1>OMAI</h1>
+  <div id="log"></div>
+  <form id="form">
+    <input id="prompt" placeholder="Type a message" maxlength="8000" autocomplete="off" required>
+    <button id="send">Send</button>
+  </form>
+  <script>
+    const log = document.getElementById("log");
+    const input = document.getElementById("prompt");
+    const send = document.getElementById("send");
+    const history = [];
+
+    function show(role, text) {
+      const div = document.createElement("div");
+      div.className = role;
+      div.textContent = text;
+      log.appendChild(div);
+      div.scrollIntoView();
+      return div;
+    }
+
+    document.getElementById("form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const prompt = input.value.trim();
+      if (!prompt) return;
+
+      show("user", prompt);
+      const reply = show("assistant", "Thinking...");
+      input.value = "";
+      send.disabled = true;
+
+      try {
+        const response = await fetch("/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt, history: history.slice(-20) })
+        });
+        if (!response.ok) throw new Error("Request failed: " + response.status);
+        const data = await response.json();
+        reply.textContent = data.content || "(empty reply)";
+        if (data.content) {
+          history.push({ role: "user", content: prompt });
+          history.push({ role: "assistant", content: data.content });
+        }
+      } catch (error) {
+        reply.textContent = error.message;
+      } finally {
+        send.disabled = false;
+        input.focus();
+      }
+    });
+  </script>
+</body>
+</html>

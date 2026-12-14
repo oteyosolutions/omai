@@ -1,0 +1,84 @@
+import logging
+from pathlib import Path
+
+import httpx
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from backend.agents.pipeline import build_pipeline
+from backend.agents.state import TaskState
+from backend.config import Settings, load_settings
+from backend.llm.base import BaseLLMProvider
+from backend.llm.factory import create_provider
+from backend.llm.schemas import (
+    GenerationRequest,
+    GenerationResponse,
+    Message,
+)
+
+logger = logging.getLogger(__name__)
+
+CHAT_PAGE = Path(__file__).resolve().parent / "static" / "chat.html"
+
+PROVIDER_ERRORS = (httpx.HTTPError, KeyError, IndexError, ValueError)
+
+
+class ChatRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=8000)
+    system_prompt: str | None = Field(default=None, max_length=4000)
+    history: list[Message] = Field(default_factory=list, max_length=20)
+    temperature: float = Field(default=0.7, ge=0, le=2)
+    max_tokens: int = Field(default=512, ge=1, le=2048)
+
+
+class TaskRequest(BaseModel):
+    task: str = Field(min_length=1, max_length=8000)
+
+
+def provider_failure() -> HTTPException:
+    logger.exception("LLM provider request failed")
+    return HTTPException(
+        status_code=502,
+        detail="The LLM provider request failed.",
+    )
+
+
+def create_app(
+    settings: Settings | None = None,
+    provider: BaseLLMProvider | None = None,
+) -> FastAPI:
+    settings = settings or load_settings()
+    provider = provider or create_provider(settings)
+    pipeline = build_pipeline(provider, settings.model)
+
+    app = FastAPI(title="OMAI")
+
+    @app.get("/", include_in_schema=False)
+    async def chat_page():
+        return FileResponse(CHAT_PAGE)
+
+    @app.get("/health")
+    async def health():
+        return {"status": "ok", "provider": provider.provider_name}
+
+    @app.post("/chat", response_model=GenerationResponse)
+    async def chat(body: ChatRequest):
+        request = GenerationRequest(
+            **body.model_dump(),
+            model=settings.model,
+        )
+
+        try:
+            return await provider.generate(request)
+        except PROVIDER_ERRORS:
+            raise provider_failure()
+
+    @app.post("/tasks", response_model=TaskState)
+    async def run_task(body: TaskRequest):
+        try:
+            return await pipeline.run(body.task)
+        except PROVIDER_ERRORS:
+            raise provider_failure()
+
+    return app
