@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OMAI Dashboard</title>
+  <style>
+    body { font-family: sans-serif; max-width: 760px; margin: auto; padding: 16px; }
+    textarea { width: 100%; box-sizing: border-box; padding: 10px; }
+    button { padding: 10px 16px; margin-top: 8px; }
+    section { background: #f1f5f9; border-radius: 8px; padding: 12px; margin: 12px 0; overflow-x: auto; }
+    table { border-collapse: collapse; }
+    th, td { border: 1px solid #cbd5e1; padding: 6px; vertical-align: top; }
+  </style>
+</head>
+<body>
+  <h1>OMAI Dashboard</h1>
+  <textarea id="task" rows="4" maxlength="8000" placeholder="Describe a task"></textarea>
+  <button id="run">Run agents</button>
+  <p id="status"></p>
+  <div id="results"></div>
+  <script src="https://cdn.jsdelivr.net/npm/marked@18.3.0/lib/marked.umd.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.0/dist/purify.min.js"></script>
+  <script>
+    const task = document.getElementById("task");
+    const run = document.getElementById("run");
+    const status = document.getElementById("status");
+    const results = document.getElementById("results");
+
+    function card(title, text) {
+      const section = document.createElement("section");
+      const heading = document.createElement("h3");
+      const body = document.createElement("div");
+      heading.textContent = title;
+      if (window.marked && window.DOMPurify) {
+        body.innerHTML = DOMPurify.sanitize(marked.parse(text), { FORBID_TAGS: ["img"] });
+      } else {
+        body.textContent = text;
+        body.style.whiteSpace = "pre-wrap";
+      }
+      section.append(heading, body);
+      results.appendChild(section);
+    }
+
+    run.addEventListener("click", async () => {
+      if (!task.value.trim()) return;
+      results.textContent = "";
+      run.disabled = true;
+      const start = Date.now();
+      const seconds = () => Math.round((Date.now() - start) / 1000) + "s";
+      const timer = setInterval(() => status.textContent = "Working... " + seconds(), 1000);
+
+      try {
+        const response = await fetch("/tasks", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ task: task.value.trim() })
+        });
+        if (!response.ok) throw new Error("Request failed: " + response.status);
+        const data = await response.json();
+        data.results.forEach((result, i) => {
+          const tokens = result.usage.prompt_tokens + result.usage.completion_tokens;
+          const cut = result.finish_reason === "length" ? ", cut off" : "";
+          card((i + 1) + ". " + result.agent + " (" + tokens + " tokens" + cut + ")", result.content);
+        });
+        status.textContent = "Done in " + seconds();
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        clearInterval(timer);
+        run.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

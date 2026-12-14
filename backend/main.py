@@ -19,7 +19,7 @@ from backend.llm.schemas import (
 
 logger = logging.getLogger(__name__)
 
-CHAT_PAGE = Path(__file__).resolve().parent / "static" / "chat.html"
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 PROVIDER_ERRORS = (httpx.HTTPError, KeyError, IndexError, ValueError)
 
@@ -56,7 +56,11 @@ def create_app(
 
     @app.get("/", include_in_schema=False)
     async def chat_page():
-        return FileResponse(CHAT_PAGE)
+        return FileResponse(STATIC_DIR / "chat.html")
+
+    @app.get("/dashboard", include_in_schema=False)
+    async def dashboard_page():
+        return FileResponse(STATIC_DIR / "dashboard.html")
 
     @app.get("/health")
     async def health():

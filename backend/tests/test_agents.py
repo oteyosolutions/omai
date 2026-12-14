@@ -8,13 +8,15 @@ from backend.main import create_app
 
 class RecordingProvider(MockLLMProvider):
 
-    def __init__(self):
+    def __init__(self, route="COMPLEX"):
+        self.route = route
         self.requests = []
 
     async def generate(self, request):
         self.requests.append(request)
         response = await super().generate(request)
-        response.content = f"output-{len(self.requests)}"
+        first = len(self.requests) == 1
+        response.content = self.route if first else f"output-{len(self.requests)}"
         return response
 
 
@@ -33,9 +35,17 @@ async def test_agents_share_results_in_order():
     assert [r.agent for r in state.results] == [
         "analysis", "critic", "analysis", "report"
     ]
-    assert "output-1" in provider.requests[1].prompt
     assert "output-2" in provider.requests[2].prompt
-    assert state.final_output == "output-4"
+    assert "output-3" in provider.requests[3].prompt
+    assert state.final_output == "output-5"
+
+
+async def test_simple_task_uses_one_agent():
+    provider = RecordingProvider(route="SIMPLE")
+    state = await build_pipeline(provider, "test-model").run("hi")
+
+    assert [r.agent for r in state.results] == ["assistant"]
+    assert len(provider.requests) == 2
 
 
 async def test_tasks_endpoint():
