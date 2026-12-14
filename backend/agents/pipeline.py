@@ -39,10 +39,11 @@ REPORT = (
 
 class Pipeline:
 
-    def __init__(self, orchestrator, assistant, team):
+    def __init__(self, orchestrator, assistant, team, memory=None):
         self.orchestrator = orchestrator
         self.assistant = assistant
         self.team = team
+        self.memory = memory
 
     async def run(self, task: str) -> TaskState:
         state = TaskState(task=task)
@@ -51,15 +52,24 @@ class Pipeline:
         simple = route.content.strip().upper().startswith("SIMPLE")
         steps = [self.assistant] if simple else self.team
 
+        if self.memory and not simple:
+            recalled = self.memory.recall(task)
+            if recalled:
+                state.results.append(recalled)
+
         for agent in steps:
             state.results.append(await agent.run(state))
 
         state.final_output = state.results[-1].content
+
+        if self.memory and not simple and state.final_output:
+            self.memory.save(state)
+
         return state
 
 
 def build_pipeline(
-    provider: BaseLLMProvider, model: str, searcher=None
+    provider: BaseLLMProvider, model: str, searcher=None, memory=None
 ) -> Pipeline:
     def agent(name, instructions, max_tokens):
         return Agent(name, instructions, provider, model, max_tokens)
@@ -82,4 +92,5 @@ def build_pipeline(
         orchestrator=agent("orchestrator", ORCHESTRATOR, 256),
         assistant=agent("assistant", ASSISTANT, 1024),
         team=team,
+        memory=memory,
     )
