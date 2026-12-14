@@ -6,6 +6,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from backend.agents.memory import MemoryAgent
 from backend.agents.pipeline import build_pipeline
 from backend.agents.state import TaskState
 from backend.config import Settings, load_settings
@@ -49,7 +50,11 @@ def create_app(
     if settings.search_provider == "tavily":
         searcher = TavilySearch(settings.tavily_api_key)
 
-    pipeline = build_pipeline(provider, settings.model, searcher)
+    memory = None
+    if settings.memory_path:
+        memory = MemoryAgent(settings.memory_path)
+
+    pipeline = build_pipeline(provider, settings.model, searcher, memory)
 
     app = FastAPI(title="OMAI")
 
