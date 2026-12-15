@@ -5,9 +5,9 @@ from backend.llm.base import BaseLLMProvider
 
 ORCHESTRATOR = (
     "You are the Orchestrator. Classify the task. Reply with one word only: "
-    "SIMPLE for greetings, small talk or short factual questions, or "
-    "COMPLEX for anything needing analysis, planning, current information "
-    "or a report."
+    "SIMPLE for greetings, small talk or short factual questions; CODE for "
+    "writing, fixing or changing program code; or COMPLEX for anything else "
+    "needing analysis, planning, current information or a report."
 )
 
 ASSISTANT = "You are OMAI. Answer briefly and directly."
@@ -36,34 +36,62 @@ REPORT = (
     "citations, list the cited source links and state any uncertainty."
 )
 
+CODING = (
+    "You are the Coding Agent. Write complete, simple code in Markdown code "
+    "blocks with a short explanation. If there is a critic review in the "
+    "notes, return the full corrected code. You cannot run code, so never "
+    "claim it was tested."
+)
+
+CODE_CRITIC = (
+    "You are the Critic Agent. Review the latest code for bugs, security "
+    "problems and missing cases. List the fixes in under 150 words."
+)
+
 
 class Pipeline:
 
-    def __init__(self, orchestrator, assistant, team, memory=None):
+    def __init__(self, orchestrator, assistant, team, code_team, memory=None):
         self.orchestrator = orchestrator
         self.assistant = assistant
         self.team = team
+        self.code_team = code_team
         self.memory = memory
 
-    async def run(self, task: str) -> TaskState:
-        state = TaskState(task=task)
+    async def stream(self, state: TaskState):
+        """Run the agents and yield each result as soon as it is ready."""
+        reply = await self.orchestrator.run(state)
+        route = reply.content.strip().upper()
+        simple = route.startswith("SIMPLE")
 
-        route = await self.orchestrator.run(state)
-        simple = route.content.strip().upper().startswith("SIMPLE")
-        steps = [self.assistant] if simple else self.team
+        if simple:
+            steps = [self.assistant]
+        elif route.startswith("CODE"):
+            steps = self.code_team
+        else:
+            steps = self.team
 
         if self.memory and not simple:
-            recalled = self.memory.recall(task)
+            recalled = self.memory.recall(state.task)
             if recalled:
                 state.results.append(recalled)
+                yield recalled
 
         for agent in steps:
-            state.results.append(await agent.run(state))
+            result = await agent.run(state)
+            state.results.append(result)
+            yield result
 
         state.final_output = state.results[-1].content
 
         if self.memory and not simple and state.final_output:
             self.memory.save(state)
+
+    async def run(self, task: str) -> TaskState:
+        state = TaskState(task=task)
+
+        async for _ in self.stream(state):
+            pass
 
         return state
 
@@ -77,6 +105,9 @@ def build_pipeline(
     analysis = agent("analysis", ANALYSIS, 1024)
     critic = agent("critic", CRITIC, 768)
     team = [analysis, critic, analysis, agent("report", REPORT, 2048)]
+
+    coding = agent("coding", CODING, 2048)
+    code_team = [coding, agent("critic", CODE_CRITIC, 768), coding]
 
     if searcher:
         research = ResearchAgent(
@@ -92,5 +123,6 @@ def build_pipeline(
         orchestrator=agent("orchestrator", ORCHESTRATOR, 256),
         assistant=agent("assistant", ASSISTANT, 1024),
         team=team,
+        code_team=code_team,
         memory=memory,
     )

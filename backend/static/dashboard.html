@@ -46,23 +46,42 @@
       if (!task.value.trim()) return;
       results.textContent = "";
       run.disabled = true;
+      let count = 0;
       const start = Date.now();
       const seconds = () => Math.round((Date.now() - start) / 1000) + "s";
-      const timer = setInterval(() => status.textContent = "Working... " + seconds(), 1000);
+      const timer = setInterval(() => {
+        status.textContent = "Working... " + count + " agents done, " + seconds();
+      }, 1000);
 
       try {
-        const response = await fetch("/tasks", {
+        const response = await fetch("/tasks/stream", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ task: task.value.trim() })
         });
-        if (!response.ok) throw new Error("Request failed: " + response.status);
-        const data = await response.json();
-        data.results.forEach((result, i) => {
-          const tokens = result.usage.prompt_tokens + result.usage.completion_tokens;
-          const cut = result.finish_reason === "length" ? ", cut off" : "";
-          card((i + 1) + ". " + result.agent + " (" + tokens + " tokens" + cut + ")", result.content);
-        });
+        if (!response.ok || !response.body) throw new Error("Request failed: " + response.status);
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop();
+
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            const data = JSON.parse(line);
+            if (data.error) throw new Error(data.error);
+            count++;
+            const tokens = data.usage.prompt_tokens + data.usage.completion_tokens;
+            const cut = data.finish_reason === "length" ? ", cut off" : "";
+            card(count + ". " + data.agent + " (" + tokens + " tokens" + cut + ")", data.content);
+          }
+        }
         status.textContent = "Done in " + seconds();
       } catch (error) {
         status.textContent = error.message;

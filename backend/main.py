@@ -1,9 +1,10 @@
+import json
 import logging
 from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from backend.agents.memory import MemoryAgent
@@ -85,5 +86,19 @@ def create_app(
             return await pipeline.run(body.task)
         except PROVIDER_ERRORS:
             raise provider_failure()
+
+    @app.post("/tasks/stream")
+    async def stream_task(body: TaskRequest):
+        async def lines():
+            state = TaskState(task=body.task)
+
+            try:
+                async for result in pipeline.stream(state):
+                    yield result.model_dump_json() + "\n"
+            except PROVIDER_ERRORS:
+                logger.exception("External request failed")
+                yield json.dumps({"error": "An external request failed."}) + "\n"
+
+        return StreamingResponse(lines(), media_type="application/x-ndjson")
 
     return app
