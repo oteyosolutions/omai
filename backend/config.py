@@ -17,6 +17,7 @@ class Settings:
     search_provider: str = "none"
     tavily_api_key: str = ""
     memory_path: str = ""
+    omai_api_key: str = ""
 
 
 def load_settings() -> Settings:
@@ -31,4 +32,5 @@ def load_settings() -> Settings:
         search_provider=os.getenv("SEARCH_PROVIDER") or "none",
         tavily_api_key=os.getenv("TAVILY_API_KEY") or "",
         memory_path=str(ROOT / (os.getenv("MEMORY_PATH") or "omai_memory.db")),
+        omai_api_key=os.getenv("OMAI_API_KEY") or "",
     )

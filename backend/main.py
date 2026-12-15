@@ -1,9 +1,10 @@
 import json
 import logging
+import secrets
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -57,6 +58,19 @@ def create_app(
 
     pipeline = build_pipeline(provider, settings.model, searcher, memory)
 
+    async def require_key(x_api_key: str = Header(default="")):
+        expected = settings.omai_api_key
+
+        if expected and not secrets.compare_digest(
+            x_api_key.encode(), expected.encode()
+        ):
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid or missing API key.",
+            )
+
+    protected = [Depends(require_key)]
+
     app = FastAPI(title="OMAI")
 
     @app.get("/", include_in_schema=False)
@@ -71,7 +85,7 @@ def create_app(
     async def health():
         return {"status": "ok", "provider": provider.provider_name}
 
-    @app.post("/chat", response_model=GenerationResponse)
+    @app.post("/chat", response_model=GenerationResponse, dependencies=protected)
     async def chat(body: ChatRequest):
         request = GenerationRequest(**body.model_dump(), model=settings.model)
 
@@ -80,14 +94,14 @@ def create_app(
         except PROVIDER_ERRORS:
             raise provider_failure()
 
-    @app.post("/tasks", response_model=TaskState)
+    @app.post("/tasks", response_model=TaskState, dependencies=protected)
     async def run_task(body: TaskRequest):
         try:
             return await pipeline.run(body.task)
         except PROVIDER_ERRORS:
             raise provider_failure()
 
-    @app.post("/tasks/stream")
+    @app.post("/tasks/stream", dependencies=protected)
     async def stream_task(body: TaskRequest):
         async def lines():
             state = TaskState(task=body.task)

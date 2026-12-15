@@ -6,7 +6,7 @@
   <title>OMAI Dashboard</title>
   <style>
     body { font-family: sans-serif; max-width: 760px; margin: auto; padding: 16px; }
-    textarea { width: 100%; box-sizing: border-box; padding: 10px; }
+    textarea, input { width: 100%; box-sizing: border-box; padding: 10px; }
     button { padding: 10px 16px; margin-top: 8px; }
     section { background: #f1f5f9; border-radius: 8px; padding: 12px; margin: 12px 0; overflow-x: auto; }
     table { border-collapse: collapse; }
@@ -15,6 +15,7 @@
 </head>
 <body>
   <h1>OMAI Dashboard</h1>
+  <input id="key" type="password" placeholder="API key (if one is set)" autocomplete="off">
   <textarea id="task" rows="4" maxlength="8000" placeholder="Describe a task"></textarea>
   <button id="run">Run agents</button>
   <p id="status"></p>
@@ -26,6 +27,9 @@
     const run = document.getElementById("run");
     const status = document.getElementById("status");
     const results = document.getElementById("results");
+    const key = document.getElementById("key");
+
+    try { key.value = sessionStorage.getItem("omai_key") || ""; } catch (e) {}
 
     function card(title, text) {
       const section = document.createElement("section");
@@ -44,6 +48,7 @@
 
     run.addEventListener("click", async () => {
       if (!task.value.trim()) return;
+      try { sessionStorage.setItem("omai_key", key.value); } catch (e) {}
       results.textContent = "";
       run.disabled = true;
       let count = 0;
@@ -56,9 +61,10 @@
       try {
         const response = await fetch("/tasks/stream", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "X-API-Key": key.value },
           body: JSON.stringify({ task: task.value.trim() })
         });
+        if (response.status === 401) throw new Error("Wrong or missing API key.");
         if (!response.ok || !response.body) throw new Error("Request failed: " + response.status);
 
         const reader = response.body.getReader();
